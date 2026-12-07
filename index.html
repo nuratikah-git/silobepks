@@ -1285,8 +1285,10 @@
 <!-- ══════════════════════ JAVASCRIPT ══════════════════════ -->
 <script>
 const DEPTS      = ['JKA','JKE','JKM','JP','JTMK','JKPK','JMSK','JPA','Lain-lain'];
+const DASHBOARD_DEPTS = ['JKA','JKE','JKM','JP','JTMK','JKPK','JMSK','JPA','UJK','UPEP','Lain-lain'];
 const CATS       = ['Kurikulum','Instruksional','Penilaian'];
 const MONTHS_MS  = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogos','Sep','Okt','Nov','Dis'];
+const getDeptBucket = record => DASHBOARD_DEPTS.includes(record.jabatan) ? record.jabatan : 'Lain-lain';
 
 const SEED_VERSION = 'v5';
 if (localStorage.getItem('obe_seed_ver') !== SEED_VERSION) {
@@ -1707,9 +1709,9 @@ function renderDashboard() {
   // Stat cards
   const c = document.getElementById('dept-cards');
   c.innerHTML = '';
-  const max = Math.max(...DEPTS.map(d => filtered.filter(r=>r.jabatan===d).length), 1);
-  DEPTS.forEach(d => {
-    const n   = filtered.filter(r=>r.jabatan===d).length;
+  const max = Math.max(...DASHBOARD_DEPTS.map(d => filtered.filter(r=>getDeptBucket(r)===d).length), 1);
+  DASHBOARD_DEPTS.forEach(d => {
+    const n   = filtered.filter(r=>getDeptBucket(r)===d).length;
     const pct = Math.round(n / max * 100);
     const isLain = d === 'Lain-lain';
     c.innerHTML += `<div class="stat-card"${isLain ? ' style="border-left:3px solid #9ca3af;"' : ''}>
@@ -1735,8 +1737,8 @@ function renderDashboard() {
   chartDeptInst = new Chart(document.getElementById('chartDept'), {
     type: 'bar',
     data: {
-      labels: DEPTS,
-      datasets: [{ label: 'Aktiviti', data: DEPTS.map(d=>filtered.filter(r=>r.jabatan===d).length),
+      labels: DASHBOARD_DEPTS,
+      datasets: [{ label: 'Aktiviti', data: DASHBOARD_DEPTS.map(d=>filtered.filter(r=>getDeptBucket(r)===d).length),
         backgroundColor: '#003a70', borderRadius: 6 }]
     },
     options: { responsive:true, maintainAspectRatio:false,
