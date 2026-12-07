@@ -1289,6 +1289,7 @@ const DASHBOARD_DEPTS = ['JKA','JKE','JKM','JP','JTMK','JKPK','JMSK','JPA','UJK'
 const CATS       = ['Kurikulum','Instruksional','Penilaian'];
 const MONTHS_MS  = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogos','Sep','Okt','Nov','Dis'];
 const getDeptBucket = record => DASHBOARD_DEPTS.includes(record.jabatan) ? record.jabatan : 'Lain-lain';
+const formatParticipantCount = value => value === null || value === undefined || value === '' ? 'Tidak dinyatakan' : value;
 
 const SEED_VERSION = 'v5';
 if (localStorage.getItem('obe_seed_ver') !== SEED_VERSION) {
@@ -1357,6 +1358,32 @@ if (records.length === 0) {
   });
   saveRecords();
   localStorage.setItem('obe_seed_version', 'seed_v2');
+}
+
+// Import rekod JKA 2023 ke simpanan pelayar sedia ada sekali sahaja.
+const JKA_2023_MIGRATION_KEY = 'obe_jka_2023_import_v1';
+if (localStorage.getItem(JKA_2023_MIGRATION_KEY) !== 'done' && typeof SEED_REAL !== 'undefined') {
+  const jka2023Rows = SEED_REAL.filter(row => row[1] === 'JKA' && row[8]?.startsWith('2023-') && [
+    'Bengkel CQI JKA Sesi 1: 2022/2023',
+    'Bengkel Persediaan Video PdP Menggunakan Aplikasi Telefon Bimbit',
+    'Bengkel CQI JKA Sesi 2: 2022/2023',
+    'Taklimat Perlaksanaan Pembelajaran Berasaskan Hasil (OBE) kepada Pelajar Baharu JKA Sesi 1: 2023/2024',
+  ].includes(row[0]));
+  jka2023Rows.forEach(([nama,jab,jenis,kaedah,lokasi,penganjur,katPes,peserta,mula,tamat,obj,impak,addedBy]) => {
+    const sudahAda = records.some(record => record.jabatan === jab && record.nama === nama && (record.tarikhMula || record.tarikh) === mula);
+    if (sudahAda) return;
+    const dMula = new Date(mula);
+    const dTamat = new Date(tamat);
+    records.push({
+      id: Date.now() + Math.random(),
+      tarikhMula: mula, tarikhTamat: tamat,
+      tempoh: Math.round((dTamat - dMula) / 86400000) + 1,
+      tarikh: mula, nama, jabatan: jab, jenis, kaedah, lokasi, penganjur,
+      kategoriPeserta: katPes, peserta, objektif: obj, impak, files: [], addedBy,
+    });
+  });
+  saveRecords();
+  localStorage.setItem(JKA_2023_MIGRATION_KEY, 'done');
 }
 
 function saveRecords() { localStorage.setItem('obe_records', JSON.stringify(records)); }
@@ -1728,7 +1755,7 @@ function renderDashboard() {
   filtered.slice(0,5).forEach(r => {
     tbody.innerHTML += `<tr>
       <td>${r.tarikh}</td><td>${r.nama}</td>
-      <td><b>${r.jabatan}</b></td><td>${badgeHtml(r.jenis)}</td><td>${r.peserta}</td>
+      <td><b>${r.jabatan}</b></td><td>${badgeHtml(r.jenis)}</td><td>${formatParticipantCount(r.peserta)}</td>
     </tr>`;
   });
 
@@ -1817,7 +1844,7 @@ function renderTable() {
       <td>${kaedahBadge}</td>
       <td style="font-size:.75rem;color:#374151;">${r.lokasi ? highlight(r.lokasi) : '<span style="color:var(--text-muted)">—</span>'}</td>
       <td>${badgeHtml(r.jenis)}</td>
-      <td style="text-align:center;font-weight:600;">${r.peserta}</td>
+      <td style="text-align:center;font-weight:600;">${formatParticipantCount(r.peserta)}</td>
       <td onclick="event.stopPropagation()" style="white-space:nowrap;">
         <button class="btn-primary-custom" style="padding:4px 9px;font-size:.72rem;margin-bottom:3px;" onclick="openReportModal(${r.id})"><i class="bi bi-eye"></i> Lihat</button>
         ${canEdit ? `<br><button class="btn-success-custom" style="padding:4px 9px;font-size:.72rem;margin-bottom:3px;" onclick="openEditModal(${r.id})"><i class="bi bi-pencil"></i> Edit</button>` : ''}
@@ -1846,7 +1873,7 @@ function openReportModal(id) {
       <div class="meta-item"><div class="meta-label">Tarikh Aktiviti</div><div class="meta-value">${r.tarikh}</div></div>
       <div class="meta-item"><div class="meta-label">Jabatan</div><div class="meta-value">${r.jabatan}</div></div>
       <div class="meta-item"><div class="meta-label">Penganjur</div><div class="meta-value">${r.penganjur}</div></div>
-      <div class="meta-item"><div class="meta-label">Bilangan Peserta</div><div class="meta-value">${r.peserta} orang</div></div>
+      <div class="meta-item"><div class="meta-label">Bilangan Peserta</div><div class="meta-value">${formatParticipantCount(r.peserta)}${r.peserta == null ? '' : ' orang'}</div></div>
       <div class="meta-item"><div class="meta-label">Kaedah Pelaksanaan</div><div class="meta-value">${r.kaedah || '—'}</div></div>
       <div class="meta-item"><div class="meta-label">Lokasi / Platform</div><div class="meta-value">${r.lokasi || '—'}</div></div>
       <div class="meta-item"><div class="meta-label">Kategori Aktiviti</div>
@@ -1936,7 +1963,7 @@ function openReportModal(id) {
         <div class="meta-item"><div class="ml">Tarikh Aktiviti</div><div class="mv">${r.tarikh}</div></div>
         <div class="meta-item"><div class="ml">Jabatan</div><div class="mv">${r.jabatan}</div></div>
         <div class="meta-item"><div class="ml">Penganjur</div><div class="mv">${r.penganjur}</div></div>
-        <div class="meta-item"><div class="ml">Bilangan Peserta</div><div class="mv">${r.peserta} orang</div></div>
+        <div class="meta-item"><div class="ml">Bilangan Peserta</div><div class="mv">${formatParticipantCount(r.peserta)}${r.peserta == null ? '' : ' orang'}</div></div>
         <div class="meta-item"><div class="ml">Kaedah Pelaksanaan</div><div class="mv">${r.kaedah || '—'}</div></div>
         <div class="meta-item"><div class="ml">Lokasi / Platform</div><div class="mv">${r.lokasi || '—'}</div></div>
         <div class="meta-item"><div class="ml">Kategori</div><div class="mv">${r.jenis}</div></div>
@@ -2084,7 +2111,7 @@ function renderBulanan() {
     tbody.innerHTML += `<tr>
       <td>${r.tarikh}</td><td>${r.nama}</td>
       <td><b>${r.jabatan}</b></td><td>${badgeHtml(r.jenis)}</td>
-      <td>${r.penganjur}</td><td>${r.peserta}</td>
+      <td>${r.penganjur}</td><td>${formatParticipantCount(r.peserta)}</td>
       <td style="max-width:160px;font-size:.75rem">${r.objektif}</td>
       <td style="max-width:160px;font-size:.75rem">${r.impak||'—'}</td>
     </tr>`;
@@ -3554,7 +3581,7 @@ function render6Bulan() {
       <td><b>${r.jabatan}</b></td>
       <td>${badgeHtml(r.jenis)}</td>
       <td>${r.penganjur}</td>
-      <td style="text-align:center;">${r.peserta}</td>
+      <td style="text-align:center;">${formatParticipantCount(r.peserta)}</td>
     </tr>`;
   });
 }
@@ -3590,7 +3617,7 @@ function print6Bulan() {
 
   const listRows = data.map(r => `<tr>
     <td>${r.tarikh}</td><td>${r.nama}</td><td style="font-weight:600;">${r.jabatan}</td>
-    <td>${r.jenis}</td><td>${r.penganjur}</td><td style="text-align:center;">${r.peserta}</td>
+    <td>${r.jenis}</td><td>${r.penganjur}</td><td style="text-align:center;">${formatParticipantCount(r.peserta)}</td>
   </tr>`).join('');
 
   // Ambil data pengesahan KJ untuk setiap jabatan
