@@ -1296,6 +1296,18 @@ if (localStorage.getItem('obe_seed_ver') !== SEED_VERSION) {
 let records = JSON.parse(localStorage.getItem('obe_records') || '[]');
 let currentUser = JSON.parse(localStorage.getItem('obe_user')    || 'null');
 
+// Buang rekod 2026 yang dijana sebagai seed dummy pada pelayar lama.
+// Rekod input sebenar menggunakan ID integer dan dikekalkan.
+if (localStorage.getItem('obe_dummy_2026_cleanup_v1') !== 'done') {
+  records = records.filter(record => {
+    const tarikh = record.tarikhMula || record.tarikh || '';
+    const rekodSeedDummy2026 = tarikh.startsWith('2026-') && !Number.isInteger(Number(record.id));
+    return !rekodSeedDummy2026;
+  });
+  localStorage.setItem('obe_records', JSON.stringify(records));
+  localStorage.setItem('obe_dummy_2026_cleanup_v1', 'done');
+}
+
 const USERS = {
   'admin':   { pass: 'admin123', dept: 'Semua', role: 'Admin',          nama: 'Admin SiLOBE'                                      },
   'jka':     { pass: 'jka1',     dept: 'JKA',   role: 'Penyelaras',     nama: 'Penyelaras JKA'                                    },
@@ -1325,41 +1337,7 @@ if (localStorage.getItem('obe_seed_version') !== 'seed_v2') {
 }
 if (records.length === 0) {
   // [nama, jabatan, jenis, kaedah, lokasi, penganjur, kategoriPeserta, peserta, tarikhMula, tarikhTamat, objektif, impak, addedBy]
-  const seed = (typeof SEED_REAL !== 'undefined' ? SEED_REAL : [
-    ['Bengkel Penulisan Item Peperiksaan Berasaskan Taksonomi Bloom','JKM','Penilaian','Bersemuka','Bilik Kuliah JKM','Lembaga Peperiksaan','Pensyarah',32,'2026-06-18','2026-06-19','Menulis soalan peperiksaan yang menepati aras Taksonomi Bloom','Kualiti item peperiksaan meningkat, menepati aras kognitif yang ditetapkan','jkm'],
-    ['Seminar Kefahaman OBE Peringkat Jabatan','JP','Kurikulum','Bersemuka','Bilik Mesyuarat JP','Ketua Jabatan JP','Pensyarah & Pelajar',50,'2026-06-10','2026-06-10','Meningkatkan kefahaman warga JP terhadap konsep dan pelaksanaan OBE','Pensyarah dan pelajar JP lebih memahami matlamat OBE','jp'],
-    ['Kursus Penggunaan E-Portfolio dalam OBE','JTMK','Instruksional','Dalam Talian (Online)','Google Meet / Padlet','JTMK & Unit IT PKS','Pensyarah',28,'2026-06-05','2026-06-06','Menggunakan platform e-portfolio untuk dokumentasi pencapaian OBE','E-portfolio aktif digunakan dalam kalangan pensyarah JTMK','jtmk'],
-    ['Workshop Alignment Kurikulum dengan Standard Industri','JKPK','Kurikulum','Bersemuka','Bilik Mesyuarat JKPK','HRDC / Pihak Industri','Pensyarah',16,'2026-05-28','2026-05-29','Menyelaraskan kurikulum JKPK dengan keperluan dan standard industri semasa','Kurikulum lebih relevan dan diterima industri','jkpk'],
-    ['Bengkel Kajian Tindakan Berasaskan OBE','JMSK','Instruksional','Bersemuka','Bilik Seminar JMSK','Universiti Malaysia Sarawak','Pensyarah',14,'2026-05-20','2026-05-21','Melaksanakan kajian tindakan untuk penambahbaikan pengajaran dan pembelajaran','Laporan kajian tindakan lengkap, amalan pengajaran bertambah baik','jmsk'],
-    ['Program Mentor-Mentee OBE Pelajar Cemerlang','JPA','Instruksional','Bersemuka','Kelas JPA','Unit Hal Ehwal Pelajar','Pelajar',40,'2026-05-15','2026-05-15','Melaksanakan program mentor-mentee untuk meningkatkan pencapaian CLO pelajar','Pencapaian CLO pelajar meningkat, pelajar lebih bermotivasi','jpa'],
-    ['Latihan Penggunaan Aplikasi OBE Tracker','JKA','Penilaian','Dalam Talian (Online)','Zoom','Syarikat Perisian i-OBE','Pensyarah',20,'2026-05-06','2026-05-06','Melatih pensyarah JKA menggunakan aplikasi OBE Tracker untuk pemantauan CLO','Pemantauan CLO lebih sistematik menggunakan teknologi','jka'],
-    ['Seminar Persediaan Akreditasi Program JKE','JKE','Kurikulum','Bersemuka','Dewan Kuliah 3, PKS','BPTVi / MQA','Pensyarah',38,'2026-04-22','2026-04-23','Membuat persediaan dokumentasi OBE untuk proses akreditasi program JKE','Dokumentasi lengkap dan sedia untuk semakan akreditasi','jke'],
-    ['Kursus Pembelajaran Berasaskan Projek (PBL)','JKM','Instruksional','Bersemuka','Makmal JKM','Universiti Teknologi Malaysia','Pensyarah & Pelajar',55,'2026-04-15','2026-04-17','Melaksanakan PBL sebagai kaedah pengajaran utama dalam program JKM','Pelajar lebih aktif, kemahiran insaniah meningkat','jkm'],
-    ['Taklimat Pelaksanaan OBE kepada Pelajar Baru','JP','Instruksional','Bersemuka','Dewan Serbaguna PKS','Unit Hal Ehwal Pelajar','Pelajar',120,'2026-04-08','2026-04-08','Menerangkan konsep OBE dan harapan pembelajaran kepada pelajar baharu JP','Pelajar baharu faham sistem penilaian berasaskan OBE','jp'],
-    ['Workshop Penilaian Autentik dalam OBE','JTMK','Penilaian','Hibrid (Bersemuka & Online)','Bilik Kuliah JTMK / Teams','Institut Aminuddin Baki','Pensyarah',22,'2026-04-02','2026-04-03','Melaksanakan penilaian autentik yang menggambarkan pencapaian sebenar pelajar','Kaedah penilaian lebih holistik dan bermakna','jtmk'],
-    ['Bengkel Penambahbaikan Soal Selidik Maklum Balas Pelajar','JKPK','Penilaian','Bersemuka','Bilik Mesyuarat JKPK','Unit Pengurusan Akademik PKS','Pensyarah',18,'2026-03-25','2026-03-25','Menambahbaik borang soal selidik maklum balas pelajar agar relevan dengan CLO','Soal selidik baharu lebih mencerminkan pencapaian CLO','jkpk'],
-    ['Sesi Perkongsian Amalan Terbaik OBE','JMSK','Instruksional','Bersemuka','Bilik Seminar JMSK','JMSK','Pensyarah',25,'2026-03-18','2026-03-18','Berkongsi amalan terbaik pelaksanaan OBE dalam kalangan pensyarah JMSK','Pensyarah saling belajar dan menambah baik amalan OBE masing-masing','jmsk'],
-    ['Latihan Fasilitator OBE Jabatan','JPA','Kurikulum','Bersemuka','Bilik Kuliah JPA','Jabatan Pengajian Tinggi','Pensyarah',10,'2026-03-12','2026-03-13','Melatih fasilitator dalaman OBE untuk setiap jabatan di PKS','Fasilitator OBE jabatan sedia berkhidmat membantu rakan sejawat','jpa'],
-    ['Program Literasi OBE Pelajar Semester 1','JKA','Instruksional','Bersemuka','Dewan Kuliah JKA','Ketua Program JKA','Pelajar',85,'2026-03-05','2026-03-05','Meningkatkan literasi OBE dalam kalangan pelajar semester pertama','Pelajar lebih bersedia menghadapi sistem pembelajaran berasaskan OBE','jka'],
-    ['Bengkel Analisis Pencapaian CLO Akhir Semester','JKE','Penilaian','Bersemuka','Bilik Seminar JKE','Unit OBE PKS','Pensyarah',26,'2026-02-24','2026-02-25','Menganalisis data pencapaian CLO akhir semester untuk penambahbaikan','Laporan analisis CLO lengkap, tindakan pembetulan dirancang','jke'],
-    ['Kursus Penulisan Laporan OBE Berkualiti','JKM','Kurikulum','Bersemuka','Makmal Komputer JKM','Unit Pengurusan Kualiti PKS','Pensyarah',24,'2026-02-18','2026-02-19','Meningkatkan kualiti penulisan laporan OBE yang komprehensif dan tepat','Laporan OBE lebih berkualiti dan memenuhi standard KPT','jkm'],
-    ['Seminar OBE & Keperluan Pasaran Kerja 2026','JP','Kurikulum','Bersemuka','Dewan Serbaguna PKS','HRDF / Agensi Pekerjaan','Pensyarah & Pelajar',95,'2026-02-10','2026-02-10','Menghubungkaitkan outcome pembelajaran dengan keperluan pasaran kerja semasa','Pelajar dan pensyarah faham relevansi OBE dengan industri','jp'],
-    ['Taklimat Semakan Semula Kurikulum JTMK 2026','JTMK','Kurikulum','Bersemuka','Bilik Mesyuarat JTMK','BPTVi','Pensyarah',30,'2026-02-04','2026-02-05','Menyemak dan memurnikan kurikulum JTMK mengikut OBE dan keperluan industri','Kurikulum JTMK dikemaskini dan lebih relevan dengan industri teknologi','jtmk'],
-    ['Kursus Pembangunan Bahan Pengajaran Berpandukan OBE','JKPK','Instruksional','Dalam Talian (Online)','Google Meet','Unit Pembangunan Kurikulum PKS','Pensyarah',21,'2026-01-28','2026-01-29','Membangunkan bahan pengajaran yang diselaraskan dengan CLO dan PLO','Bahan pengajaran OBE yang lebih berkualiti dan relevan dihasilkan','jkpk'],
-    ['Bengkel Pelan Peningkatan OBE Jabatan JMSK','JMSK','Kurikulum','Bersemuka','Bilik Seminar JMSK','Pengurusan PKS','Pensyarah',12,'2026-01-20','2026-01-21','Membina pelan tindakan peningkatan pelaksanaan OBE di peringkat jabatan','Pelan peningkatan OBE JMSK lengkap dan sedia dilaksanakan','jmsk'],
-    ['Program Pengukuhan Kemahiran Insaniah Melalui OBE','JPA','Instruksional','Bersemuka','Gelanggang Sukan PKS','Unit Kokurikulum PKS','Pelajar',150,'2026-01-15','2026-01-15','Mengukuhkan kemahiran insaniah pelajar melalui aktiviti OBE bersepadu','Kemahiran insaniah pelajar meningkat, diiktiraf dalam rekod pembelajaran','jpa'],
-    ['Latihan Penggunaan LMS Berasaskan OBE','JKA','Instruksional','Dalam Talian (Online)','Zoom / Google Classroom','Unit IT PKS','Pensyarah',19,'2025-11-25','2025-11-26','Melatih pensyarah menggunakan LMS untuk pelaksanaan OBE secara digital','Penggunaan LMS meningkat, pembelajaran digital lebih terstruktur','jka'],
-    ['Workshop Continuous Quality Improvement (CQI) OBE','JKE','Kurikulum','Bersemuka','Bilik Seminar JKE','Unit Pengurusan Kualiti PKS','Pensyarah',27,'2025-11-18','2025-11-19','Melaksanakan proses CQI berdasarkan data pencapaian OBE semester lepas','Kitaran CQI berjalan, program JKE sentiasa ditambahbaik','jke'],
-    ['Seminar Inovasi Pedagogi Abad ke-21','JKM','Instruksional','Hibrid (Bersemuka & Online)','Dewan Kuliah JKM / Zoom','Kementerian Pendidikan Tinggi','Pensyarah',42,'2025-11-10','2025-11-11','Memperkenalkan kaedah inovatif P&P yang menyokong pencapaian OBE','Pensyarah JKM mengadaptasi teknik pengajaran baharu yang lebih berkesan','jkm'],
-    ['Taklimat Pelaksanaan OBE Semester Baharu','JP','Kurikulum','Bersemuka','Dewan Serbaguna PKS','Pengarah PKS','Pensyarah',200,'2025-11-03','2025-11-03','Memberi taklimat pelaksanaan OBE kepada seluruh warga akademik PKS','Seluruh pensyarah bersedia melaksanakan OBE pada semester baharu','jp'],
-    ['Bengkel Pembinaan Soalan Peperiksaan Akhir OBE','JTMK','Penilaian','Bersemuka','Bilik Seminar JTMK','Unit Peperiksaan PKS','Pensyarah',23,'2025-10-27','2025-10-28','Membina soalan peperiksaan akhir yang menepati standard OBE','Soalan peperiksaan berkualiti tinggi dan menepati aras CLO','jtmk'],
-    ['Kursus Penilaian Holistik Pelajar','JKPK','Penilaian','Bersemuka','Makmal JKPK','Institut Aminuddin Baki','Pelajar',38,'2025-10-20','2025-10-21','Melaksanakan penilaian holistik yang merangkumi domain kognitif, afektif dan psikomotor','Penilaian pelajar lebih menyeluruh dan bersesuaian dengan OBE','jkpk'],
-    ['Program Kolaborasi OBE dengan Industri','JMSK','Kurikulum','Bersemuka','Premis Industri Sarawak','Syarikat Rakan Industri','Pensyarah & Pelajar',60,'2025-10-14','2025-10-15','Menjalin kolaborasi dengan industri untuk memastikan outcome pembelajaran relevan','Hubungan industri-akademia lebih kukuh, outcome relevan dengan keperluan kerja','jmsk'],
-    ['Latihan Pemantauan dan Penilaian OBE','JPA','Penilaian','Bersemuka','Bilik Kuliah JPA','Unit Pengurusan Akademik PKS','Pensyarah',16,'2025-10-07','2025-10-08','Melatih penyelaras OBE JPA dalam pemantauan dan penilaian pelaksanaan OBE','Sistem pemantauan OBE JPA lebih berkesan dan teratur','jpa'],
-    ['Bengkel Penyelarasan OBE Merentas Jabatan','Lain-lain','Kurikulum','Bersemuka','Dewan Serbaguna PKS','Unit Pengurusan Akademik PKS','Pensyarah',65,'2026-10-05','2026-10-06','Menyelaras pelaksanaan OBE merentas semua jabatan akademik PKS','Keseragaman pelaksanaan OBE berjaya dicapai di peringkat institusi','admin'],
-    ['Taklimat OBE kepada Unit Sokongan PKS','Lain-lain','Instruksional','Bersemuka','Bilik Mesyuarat Utama PKS','Pengarah PKS','Pensyarah',40,'2026-09-22','2026-09-22','Memperkenalkan konsep OBE kepada staf unit sokongan bagi meningkatkan pemahaman','Staf sokongan lebih faham peranan mereka dalam menyokong pelaksanaan OBE','admin'],
-    ['Seminar Jaminan Kualiti & OBE','Lain-lain','Penilaian','Bersemuka','Dewan Kuliah 1, PKS','Unit Jaminan Kualiti PKS','Pensyarah',55,'2026-08-15','2026-08-16','Menghubungkaitkan proses jaminan kualiti dengan keperluan OBE','Proses QA dikemaskini selaras dengan standard OBE','admin'],
-  ]);
+  const seed = (typeof SEED_REAL !== 'undefined' ? SEED_REAL : []);
 
   seed.forEach(([nama,jab,jenis,kaedah,lokasi,penganjur,katPes,peserta,mula,tamat,obj,impak,addedBy]) => {
     const dMula  = new Date(mula);
