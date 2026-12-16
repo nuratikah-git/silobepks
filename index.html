@@ -1408,13 +1408,8 @@ function setSyncStatus(message, isError = false) {
 }
 
 function getReportsWriteKey() {
-  let key = sessionStorage.getItem('silobe_reports_write_key') || '';
-  if (!key) {
-    key = prompt('Masukkan Kunci Input Google Sheets yang diberi oleh pentadbir SiLOBE:') || '';
-    key = key.trim();
-    if (key) sessionStorage.setItem('silobe_reports_write_key', key);
-  }
-  return key;
+  // Kunci rahsia hanya berada pada Netlify, bukan dalam pelayar pengguna.
+  return '';
 }
 
 function loadRemoteRecords() {
@@ -1473,15 +1468,17 @@ async function syncRecordsToRemote() {
   remoteSyncInProgress = true;
   setSyncStatus('Menyegerakkan laporan ke Google Sheets…');
   try {
-    const writeKey = getReportsWriteKey();
-    if (!writeKey) throw new Error('Kunci input diperlukan untuk menyimpan ke Google Sheets.');
-    const payload = { action: 'sync', writeKey, records, deletedIds: [...pendingRemoteDeletes] };
-    const body = new URLSearchParams({ payload: JSON.stringify(payload) });
-    await fetch(SILOBE_REPORTS_API_URL, {
-      method: 'POST', mode: 'no-cors',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body,
-    });
+    const isNetlify = location.hostname === 'silobepks.netlify.app' || location.hostname.endsWith('.netlify.app');
+    const payload = { action: 'sync', records, deletedIds: [...pendingRemoteDeletes] };
+    if (isNetlify) {
+      const response = await fetch('/.netlify/functions/reports', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok || result?.ok !== true) throw new Error(result?.error || 'Google Sheets tidak dapat menyimpan laporan.');
+    } else {
+      throw new Error('Simpanan bersama hanya tersedia pada laman SiLOBE yang diterbitkan.');
+    }
     await new Promise(resolve => setTimeout(resolve, 1200));
     const remoteRecords = await loadRemoteRecords();
     const remoteIds = new Set(remoteRecords.map(record => String(record.id)));
