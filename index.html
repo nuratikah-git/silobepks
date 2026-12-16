@@ -585,13 +585,10 @@
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
         <span style="font-size:.8rem;font-weight:700;color:#374151;"><i class="bi bi-funnel"></i> Tapis Tahun:</span>
         <select id="dashboard-year-filter" onchange="renderDashboard()" style="font-size:.82rem;padding:5px 12px;border-radius:8px;border:1px solid #d1d5db;background:#fff;color:#1f2328;cursor:pointer;font-weight:600;">
-          <option value="2023">2023</option>
-          <option value="2024">2024</option>
-          <option value="2025">2025</option>
-          <option value="2026">2026</option>
           <option value="">Semua Tahun</option>
         </select>
         <span id="dashboard-year-label" style="font-size:.75rem;color:#6c757d;"></span>
+        <span id="data-sync-status" role="status" style="font-size:.75rem;color:#6c757d;"></span>
       </div>
       <div class="stat-cards" id="dept-cards"></div>
       <div class="chart-row">
@@ -629,6 +626,7 @@
         <div class="alert-success-custom" id="form-success">
           <i class="bi bi-check-circle-fill"></i> Laporan aktiviti berjaya disimpan!
         </div>
+        <div id="input-sync-status" role="status" style="font-size:.78rem;color:#6c757d;margin:0 0 12px;"></div>
         <div class="section-card">
           <h5><i class="bi bi-pencil-square"></i> Borang Input Laporan Aktiviti OBE</h5>
           <form id="obe-form" onsubmit="submitForm(event)">
@@ -653,7 +651,7 @@
                   <option value="">-- Pilih --</option>
                   <option>JKA</option><option>JKE</option><option>JKM</option>
                   <option>JP</option><option>JTMK</option><option>JKPK</option>
-                  <option>JMSK</option><option>JPA</option>
+                  <option>JMSK</option><option>JPA</option><option>UPEP</option><option>UJK</option>
                   <option value="Lain-lain">Lain-lain</option>
                 </select>
               </div>
@@ -1292,13 +1290,18 @@ const CATS       = ['Kurikulum','Instruksional','Penilaian'];
 const MONTHS_MS  = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogos','Sep','Okt','Nov','Dis'];
 const getDeptBucket = record => DASHBOARD_DEPTS.includes(record.jabatan) ? record.jabatan : 'Lain-lain';
 const formatParticipantCount = value => value === null || value === undefined || value === '' ? 'Tidak dinyatakan' : value;
+// Selepas deploy Apps Script, URL /exec akan dimasukkan di sini.
+const SILOBE_REPORTS_API_URL = 'https://script.google.com/macros/s/AKfycbwj9jxFwtKkTN4YWeb5EFfcvdOpSzkHJ6C3yV7eEasEs61QcNki6uMz6-0HaP3VRVY1LA/exec';
+const appsScriptReady = /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(SILOBE_REPORTS_API_URL);
+let remoteSyncTimer = null;
+let remoteSyncInProgress = false;
+let remoteReady = false;
+const pendingRemoteDeletes = new Set();
 
 const SEED_VERSION = 'v5';
-if (localStorage.getItem('obe_seed_ver') !== SEED_VERSION) {
-  localStorage.removeItem('obe_records');
-  localStorage.setItem('obe_seed_ver', SEED_VERSION);
-}
 let records = JSON.parse(localStorage.getItem('obe_records') || '[]');
+// Rekod input disimpan dalam pelayar; perubahan versi UI tidak boleh memadamnya.
+localStorage.setItem('obe_seed_ver', SEED_VERSION);
 let currentUser = JSON.parse(localStorage.getItem('obe_user')    || 'null');
 
 // Buang rekod 2026 yang dijana sebagai seed dummy pada pelayar lama.
@@ -1335,10 +1338,9 @@ const USERS = {
 };
 
 /* ─ SEED DATA SEBENAR ─ */
-// Paksa reseed kalau data lama (dummy) masih ada — semak via version flag
+// Tandakan versi data tanpa memadam rekod input sedia ada.
 if (localStorage.getItem('obe_seed_version') !== 'seed_v2') {
-  records = [];
-  localStorage.removeItem('obe_records');
+  localStorage.setItem('obe_seed_version', 'seed_v2');
 }
 if (records.length === 0) {
   // [nama, jabatan, jenis, kaedah, lokasi, penganjur, kategoriPeserta, peserta, tarikhMula, tarikhTamat, objektif, impak, addedBy]
@@ -1388,7 +1390,132 @@ if (localStorage.getItem(JKA_2023_MIGRATION_KEY) !== 'done' && typeof SEED_REAL 
   localStorage.setItem(JKA_2023_MIGRATION_KEY, 'done');
 }
 
-function saveRecords() { localStorage.setItem('obe_records', JSON.stringify(records)); }
+function saveRecords() {
+  localStorage.setItem('obe_records', JSON.stringify(records));
+  if (appsScriptReady && remoteReady) {
+    clearTimeout(remoteSyncTimer);
+    remoteSyncTimer = setTimeout(syncRecordsToRemote, 350);
+  }
+}
+
+function setSyncStatus(message, isError = false) {
+  ['data-sync-status','input-sync-status'].forEach(id => {
+    const status = document.getElementById(id);
+    if (!status) return;
+    status.textContent = message;
+    status.style.color = isError ? '#b91c1c' : '#6c757d';
+  });
+}
+
+function getReportsWriteKey() {
+  let key = sessionStorage.getItem('silobe_reports_write_key') || '';
+  if (!key) {
+    key = prompt('Masukkan Kunci Input Google Sheets yang diberi oleh pentadbir SiLOBE:') || '';
+    key = key.trim();
+    if (key) sessionStorage.setItem('silobe_reports_write_key', key);
+  }
+  return key;
+}
+
+function loadRemoteRecords() {
+  return new Promise((resolve, reject) => {
+    const callbackName = '__silobeSheetCallback_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    const script = document.createElement('script');
+    const cleanup = () => { delete window[callbackName]; script.remove(); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error('Masa sambungan ke Google Sheets tamat.')); }, 20000);
+    window[callbackName] = result => {
+      clearTimeout(timer);
+      cleanup();
+      if (!result || result.ok !== true || !Array.isArray(result.records)) {
+        reject(new Error(result?.error || 'Jawapan Google Sheets tidak sah.'));
+        return;
+      }
+      resolve(result.records);
+    };
+    script.onerror = () => { clearTimeout(timer); cleanup(); reject(new Error('Google Sheets tidak dapat dicapai.')); };
+    const separator = SILOBE_REPORTS_API_URL.includes('?') ? '&' : '?';
+    script.src = `${SILOBE_REPORTS_API_URL}${separator}callback=${callbackName}&_=${Date.now()}`;
+    document.head.appendChild(script);
+  });
+}
+
+function mergeReportRecords(localRecords, remoteRecords) {
+  const merged = new Map();
+  [...remoteRecords, ...localRecords].forEach(record => {
+    if (!record || record.id === undefined || record.id === null) return;
+    const key = String(record.id);
+    const previous = merged.get(key);
+    const incomingTime = Date.parse(record.updatedAt || '') || 0;
+    const previousTime = previous ? (Date.parse(previous.updatedAt || '') || 0) : -1;
+    if (!previous || incomingTime >= previousTime) merged.set(key, record);
+  });
+  return [...merged.values()].sort((a, b) =>
+    String(b.tarikhMula || b.tarikh || '').localeCompare(String(a.tarikhMula || a.tarikh || ''))
+  );
+}
+
+async function syncRecordsToRemote() {
+  if (!appsScriptReady || remoteSyncInProgress) return;
+  remoteSyncInProgress = true;
+  setSyncStatus('Menyegerakkan laporan ke Google Sheets…');
+  try {
+    const writeKey = getReportsWriteKey();
+    if (!writeKey) throw new Error('Kunci input diperlukan untuk menyimpan ke Google Sheets.');
+    const payload = { action: 'sync', writeKey, records, deletedIds: [...pendingRemoteDeletes] };
+    const body = new URLSearchParams({ payload: JSON.stringify(payload) });
+    await fetch(SILOBE_REPORTS_API_URL, {
+      method: 'POST', mode: 'no-cors',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body,
+    });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const remoteRecords = await loadRemoteRecords();
+    const remoteIds = new Set(remoteRecords.map(record => String(record.id)));
+    const missing = records.some(record => !remoteIds.has(String(record.id)));
+    const undeleted = [...pendingRemoteDeletes].some(id => remoteIds.has(String(id)));
+    if (missing || undeleted) throw new Error('Google Sheets belum mengesahkan semua perubahan. Cuba semula.');
+
+    pendingRemoteDeletes.clear();
+    records = mergeReportRecords(records, remoteRecords);
+    localStorage.setItem('obe_records', JSON.stringify(records));
+    refreshAll();
+    setSyncStatus('Disegerakkan ke Google Sheets');
+    const success = document.getElementById('form-success');
+    if (success && success.style.display === 'block') {
+      success.innerHTML = '<i class="bi bi-check-circle-fill"></i> Laporan berjaya disegerakkan ke Google Sheets.';
+    }
+  } catch (error) {
+    console.error('Sinkron Google Sheets gagal:', error);
+    setSyncStatus('Belum disegerakkan ke Google Sheets — ' + error.message, true);
+  } finally {
+    remoteSyncInProgress = false;
+    if (remoteSyncTimer) {
+      clearTimeout(remoteSyncTimer);
+      remoteSyncTimer = null;
+      setTimeout(syncRecordsToRemote, 350);
+    }
+  }
+}
+
+async function connectRemoteRecords() {
+  if (!appsScriptReady) {
+    setSyncStatus('Belum disambungkan ke Google Sheets');
+    return;
+  }
+  setSyncStatus('Memuatkan rekod Google Sheets…');
+  try {
+    const remoteRecords = await loadRemoteRecords();
+    records = mergeReportRecords(records, remoteRecords);
+    localStorage.setItem('obe_records', JSON.stringify(records));
+    remoteReady = true;
+    refreshAll();
+    if (currentUser) await syncRecordsToRemote();
+    else setSyncStatus('Google Sheets awam · log masuk untuk menyimpan laporan');
+  } catch (error) {
+    console.error('Google Sheets tidak dapat dimuatkan:', error);
+    setSyncStatus('Gagal memuatkan Google Sheets — ' + error.message, true);
+  }
+}
 
 /* ─ AUTH ─ */
 /* ─ PENGESAHAN 6 BULAN ─ */
@@ -1423,6 +1550,7 @@ function doLogin() {
     currentUser = { username: u, dept: USERS[u].dept, role: USERS[u].role };
     localStorage.setItem('obe_user', JSON.stringify(currentUser));
     applyLoginState();
+    if (appsScriptReady && remoteReady) syncRecordsToRemote();
   } else {
     err.style.display = 'block';
     setTimeout(() => err.style.display = 'none', 3000);
@@ -1598,10 +1726,14 @@ function submitForm(e) {
     impak:       document.getElementById('f-impak').value,
     files:       [],
     addedBy:     currentUser.username,
+    updatedAt:   new Date().toISOString(),
   };
   records.unshift(rec);
   saveRecords();
   const s = document.getElementById('form-success');
+  s.innerHTML = appsScriptReady
+    ? '<i class="bi bi-cloud-arrow-up-fill"></i> Laporan disimpan. Sedang disegerakkan ke Google Sheets…'
+    : '<i class="bi bi-check-circle-fill"></i> Laporan disimpan pada pelayar ini. Sambungkan Google Sheets untuk paparan bersama.';
   s.style.display = 'block';
   setTimeout(() => s.style.display = 'none', 3500);
   document.getElementById('obe-form').reset();
@@ -1610,8 +1742,14 @@ function submitForm(e) {
   document.getElementById('f-lainlain-group').style.display = 'none';
   document.getElementById('f-jabatan-lain').required = false;
   if (currentUser && currentUser.dept !== 'Semua') document.getElementById('f-jabatan').value = currentUser.dept;
-  refreshYearSelects();
-  renderDashboard();
+  // Pastikan laporan baharu terus kelihatan dalam semua paparan.
+  ['filter-dept','filter-cat','filter-year','filter-month','filter-search'].forEach(id => {
+    const field = document.getElementById(id);
+    if (field) field.value = '';
+  });
+  const dashboardYear = document.getElementById('dashboard-year-filter');
+  if (dashboardYear) dashboardYear.value = '';
+  refreshAll();
 }
 
 function resetForm() {
@@ -1626,6 +1764,7 @@ function resetForm() {
 function deleteRecord(id) {
   if (!confirm('Padam rekod ini?')) return;
   records = records.filter(r => r.id !== id);
+  pendingRemoteDeletes.add(id);
   saveRecords();
   renderTable();
   renderDashboard();
@@ -1641,8 +1780,8 @@ function filteredRecords(dept='', cat='', year='', month='') {
   return records.filter(r =>
     (!dept  || r.jabatan === dept) &&
     (!cat   || r.jenis   === cat)  &&
-    (!year  || r.tarikh.startsWith(year)) &&
-    (!month || r.tarikh.slice(5,7) === month)
+    (!year  || (r.tarikhMula || r.tarikh || '').startsWith(year)) &&
+    (!month || (r.tarikhMula || r.tarikh || '').slice(5,7) === month)
   );
 }
 
@@ -1705,11 +1844,16 @@ function exportCSV() {
 }
 
 function refreshYearSelects() {
-  const years = [...new Set(records.map(r => r.tarikh.slice(0,4)))].sort().reverse();
-  ['filter-year','lb-year','lt-year','l6-year'].forEach(id => {
+  const recordYears = records
+    .map(r => r.tarikhMula || r.tarikh || '')
+    .filter(tarikh => /^\d{4}-\d{2}-\d{2}$/.test(tarikh))
+    .map(tarikh => tarikh.slice(0,4));
+  const years = [...new Set([String(new Date().getFullYear()), ...recordYears])].sort().reverse();
+  ['dashboard-year-filter','filter-year','lb-year','lt-year','l6-year'].forEach(id => {
     const s = document.getElementById(id);
+    if (!s) return;
     const cur = s.value;
-    s.innerHTML = '<option value="">Semua</option>';
+    s.innerHTML = `<option value="">${id === 'dashboard-year-filter' ? 'Semua Tahun' : 'Semua'}</option>`;
     years.forEach(y => { s.innerHTML += `<option value="${y}"${y===cur?' selected':''}>${y}</option>`; });
   });
 }
@@ -3441,6 +3585,7 @@ function saveEdit(e) {
     peserta:     parseInt(document.getElementById('edit-peserta').value),
     objektif:    document.getElementById('edit-objektif').value,
     impak:       document.getElementById('edit-impak').value,
+    updatedAt:   new Date().toISOString(),
   };
   saveRecords();
   closeEditModal(null, true);
@@ -3772,20 +3917,26 @@ function refreshAll() {
   refreshYearSelects();
   renderDashboard();
   renderTable();
+  renderStatJabatan();
+  renderStatKategori();
+  renderBulanan();
+  renderTahunan();
+  if (currentUser) render6Bulan();
 }
 
-refreshYearSelects();
-applyLoginState();
-// Set default dashboard year filter kepada tahun semasa
-(function() {
-  const sel = document.getElementById('dashboard-year-filter');
-  if (sel) {
-    const thisYear = String(new Date().getFullYear());
-    const opt = Array.from(sel.options).find(o => o.value === thisYear);
-    if (opt) sel.value = thisYear;
+// Tab lain pada pelayar yang sama turut menerima laporan yang baru disimpan.
+window.addEventListener('storage', event => {
+  if (event.key !== 'obe_records' || !event.newValue) return;
+  try {
+    records = JSON.parse(event.newValue);
+    refreshAll();
+  } catch (error) {
+    console.error('Rekod laporan tidak dapat dimuat semula.', error);
   }
-})();
-renderDashboard();
+});
+
+applyLoginState();
+connectRemoteRecords();
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
